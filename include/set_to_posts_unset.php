@@ -12,22 +12,22 @@ class _set_to_posts_unset
 	public static function set_to_posts_unset(): void
 	{
 		global $wpdb;
-		$table_name = $wpdb->prefix . 'posts';
 
 		// 公開済みでアイキャッチが未設定の投稿を検索
+		// テーブル名は $wpdb のプロパティを使う（プレフィックス変更環境でも動作させる）
 		$sql = <<<EOD
-			SELECT      id
-			FROM        {$table_name}
-			WHERE       post_type = 'post'
-			AND         post_status in ('publish', 'future')
-			AND         not exists ( 
-									SELECT  * 
-									FROM    wp_postmeta 
-									WHERE   wp_postmeta.meta_key = '_thumbnail_id'
-									AND     wp_postmeta.post_id  = wp_posts.id )
-			ORDER BY    post_date desc
+			SELECT      p.ID AS id
+			FROM        {$wpdb->posts} AS p
+			WHERE       p.post_type = 'post'
+			AND         p.post_status IN ('publish', 'future')
+			AND         NOT EXISTS (
+							SELECT  1
+							FROM    {$wpdb->postmeta} AS pm
+							WHERE   pm.meta_key = '_thumbnail_id'
+							AND     pm.post_id  = p.ID )
+			ORDER BY    p.post_date DESC
 			LIMIT       5
-		EOD;
+EOD;
 		$dsn = $wpdb->get_results($sql);
 
 		foreach ($dsn as $i) {

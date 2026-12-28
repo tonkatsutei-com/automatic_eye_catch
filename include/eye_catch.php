@@ -7,8 +7,12 @@ namespace tonkatsutei\automatic_eye_catch\eye_catch;
 if (!defined('ABSPATH')) exit;
 
 use tonkatsutei\automatic_eye_catch\base\_common;
-use tonkatsutei\automatic_eye_catch\base\_options;
 use tonkatsutei\automatic_eye_catch\no_image\_no_image;
+use Exception;
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 
 class _eye_catch
 {
@@ -18,8 +22,8 @@ class _eye_catch
 		$post_id = $post->ID;
 
 		// アイキャッチが設定済みの際は抜ける
-		$flug = has_post_thumbnail($post_id);
-		if ($flug === true) {
+		$flag = has_post_thumbnail($post_id);
+		if ($flag === true) {
 			return;
 		}
 
@@ -60,52 +64,46 @@ class _eye_catch
 
 		// 外部サイトの画像かどうか
 		if (strpos($url, wp_upload_dir()['url']) === false) {
-			$gaibu_flug = true;
+			$is_external = true;
 		} else {
-			$gaibu_flug = false;
+			$is_external = false;
 		}
 
 		// WPにアップロードされた画像の場合
-		if ($gaibu_flug === false) {
+		if ($is_external === false) {
 			// 1. 画像のIDを取得、未登録の場合は0が返ってくる
 			$img_id = attachment_url_to_postid($url);
 
-			// 2. 1で取得できなかった時はimg_tagから
+			// 2. 1で取得できなかった時は img_tag の wp-image-* クラスから
 			if ($img_id === 0) {
-				$re = _common::between("class='wp-image-", "'/", $img_tag);
-				if (count($re) > 0) {
-					$img_id = (int)$re[0];
+				if (preg_match('/wp-image-(\d+)/', $img_tag, $matches) === 1) {
+					$img_id = (int)$matches[1];
 				}
 			}
 
-			// 3. 2でも取得できなかった時はwp_postmetaから検索
+			// 3. 2でも取得できなかった時は wp_postmeta から検索
 			if ($img_id === 0) {
 				global $wpdb;
-				$table_name = $wpdb->prefix . 'postmeta';
-				$sql = <<<EOD
-				SELECT post_id
-				FROM {$table_name}
-				WHERE meta_value LIKE '%{$file_name}%'
-				LIMIT 1
-				EOD;
+				$like = '%' . $wpdb->esc_like($file_name) . '%';
+				$sql = $wpdb->prepare(
+					"SELECT post_id FROM {$wpdb->postmeta} WHERE meta_value LIKE %s LIMIT 1",
+					$like
+				);
 				$meta_post_id = $wpdb->get_results($sql);
 				if (count($meta_post_id) > 0) {
-					$img_id = $meta_post_id[0]->post_id;
+					$img_id = (int)$meta_post_id[0]->post_id;
 				}
 			}
 
-			// 4. 3でも取得できなかった時は登録
+			// 4. 3でも取得できなかった時は、アップロード済みの未登録ファイルを探索して登録
 			if ($img_id === 0) {
-				$file_name = "AdobeStock_407233108-scaled.jpeg";
-				$content_dir = WP_CONTENT_DIR;
-				$ptn = "find {$content_dir}/uploads -name '{$file_name}'";
-				exec($ptn, $img_path);
+				$img_path  = self::find_uploaded_file($file_name);
 
 				// 実体があれば登録
-				if (isset($img_path[0])) {
+				if ($img_path !== null) {
 					$f = [
-						'name' => $file_name,
-						'tmp_name' => $img_path[0],
+						'name'     => $file_name,
+						'tmp_name' => $img_path,
 					];
 					$img_id = media_handle_sideload($f);
 				}
@@ -119,7 +117,7 @@ class _eye_catch
 		}
 
 		// 外部サイトの画像の場合はメディアに登録し画像のIDを取得
-		if ($gaibu_flug) {
+		if ($is_external) {
 			$img_id = self::insert_attachment_from_url($url, $post_id, 30);
 		}
 
@@ -131,6 +129,38 @@ class _eye_catch
 
 		//アイキャッチ画像に指定
 		$res = set_post_thumbnail($post_id, $img_id);
+	}
+
+	/**
+	 * アップロードディレクトリ配下から、指定のファイル名の実体を探します。
+	 * exec('find') に依存せず、PHP のディレクトリ走査で探索します。
+	 *
+	 * @param string $file_name 探すファイル名（basename）。
+	 * @return string|null 見つかった場合はその絶対パス。見つからない場合は null。
+	 */
+	private static function find_uploaded_file(string $file_name): ?string
+	{
+		$uploads_dir = wp_upload_dir()['basedir'];
+		if (!is_dir($uploads_dir)) {
+			return null;
+		}
+
+		try {
+			$iterator = new RecursiveIteratorIterator(
+				new RecursiveDirectoryIterator($uploads_dir, FilesystemIterator::SKIP_DOTS)
+			);
+			foreach ($iterator as $file) {
+				/** @var SplFileInfo $file */
+				if ($file->isFile() && $file->getFilename() === $file_name) {
+					return $file->getPathname();
+				}
+			}
+		} catch (Exception $e) {
+			// 走査に失敗した場合は未検出として扱う
+			return null;
+		}
+
+		return null;
 	}
 
 	/**
