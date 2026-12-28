@@ -4,7 +4,7 @@ Plugin Name: Automatic Eye Catch
 Plugin URI: https://manual.tonkatsutei.com/aec/
 Description: アイキャッチを自動的に設定します。ユーザーズマニュアル: https://manual.tonkatsutei.com/aec/
 Author: ton活亭
-Version: 0.5.5
+Version: 0.5.6
 Author URI: https://twitter.com/tonkatsutei
 Text Domain: automatic_eye_catch
 

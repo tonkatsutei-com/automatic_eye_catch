@@ -63,7 +63,10 @@ class _eye_catch
 		}
 
 		// 外部サイトの画像かどうか
-		if (strpos($url, wp_upload_dir()['url']) === false) {
+		// http/https のスキーム差で誤判定しないよう、スキームを揃えて比較する
+		$upload_url  = set_url_scheme(wp_upload_dir()['url'], 'https');
+		$compare_url = set_url_scheme($url, 'https');
+		if (strpos($compare_url, $upload_url) === false) {
 			$is_external = true;
 		} else {
 			$is_external = false;
